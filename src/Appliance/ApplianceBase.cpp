@@ -157,6 +157,7 @@ void ApplianceBase::loop() {
   }
   if (this->m_isBusy || this->m_isWaitForResponse())
     return;
+  this->m_onReady(this->m_queue.empty());
   if (this->m_queue.empty()) {
     this->m_onIdle();
     return;
@@ -164,8 +165,7 @@ void ApplianceBase::loop() {
   this->m_request = this->m_queue.front();
   this->m_queue.pop_front();
   LOG_D(TAG, "Getting and sending a request from the queue...");
-  if (!this->m_sendRequest())
-    return;
+  this->m_sendRequest(this->m_request);
   if (this->m_request->onData != nullptr) {
     this->m_partialResponses = 0;
     this->m_resetAttempts();
@@ -283,17 +283,6 @@ void ApplianceBase::m_sendNetworkNotify(FrameType msgType) {
   }
 }
 
-bool ApplianceBase::m_sendRequest() {
-  if (this->m_request->canSend && !this->m_request->canSend()) {
-    if (this->m_request->onError)
-      this->m_request->onError();
-    this->m_destroyRequest();
-    return false;
-  }
-  this->m_sendFrame(this->m_request->requestType, this->m_request->request);
-  return true;
-}
-
 void ApplianceBase::m_resetTimeout() {
   this->m_responseTimer.setCallback([this](Timer *timer) {
     LOG_D(TAG, "Response timeout...");
@@ -304,8 +293,8 @@ void ApplianceBase::m_resetTimeout() {
       return;
     }
     LOG_D(TAG, "Sending request again. Attempts left: %d...", this->m_remainAttempts);
-    if (this->m_sendRequest())
-      this->m_resetTimeout();
+    this->m_sendRequest(this->m_request);
+    this->m_resetTimeout();
   });
   this->m_responseTimer.start(this->m_timeout);
 }
@@ -331,12 +320,12 @@ void ApplianceBase::m_sendFrame(FrameType type, const FrameData &data) {
 
 void ApplianceBase::m_queueRequest(FrameType type, FrameData data, ResponseHandler onData, Handler onSuccess, Handler onError, uint8_t attempts) {
   LOG_D(TAG, "Enqueuing the request...");
-  this->m_queue.push_back(new Request{std::move(data), std::move(onData), std::move(onSuccess), std::move(onError), type, attempts, nullptr});
+  this->m_queue.push_back(new Request{std::move(data), std::move(onData), std::move(onSuccess), std::move(onError), type, attempts});
 }
 
-void ApplianceBase::m_queueRequestPriority(FrameType type, FrameData data, ResponseHandler onData, Handler onSuccess, Handler onError, RequestGuard canSend) {
+void ApplianceBase::m_queueRequestPriority(FrameType type, FrameData data, ResponseHandler onData, Handler onSuccess, Handler onError) {
   LOG_D(TAG, "Priority request queuing...");
-  this->m_queue.push_front(new Request{std::move(data), std::move(onData), std::move(onSuccess), std::move(onError), type, 0, std::move(canSend)});
+  this->m_queue.push_front(new Request{std::move(data), std::move(onData), std::move(onSuccess), std::move(onError), type, 0});
 }
 
 void ApplianceBase::setBeeper(bool value) {

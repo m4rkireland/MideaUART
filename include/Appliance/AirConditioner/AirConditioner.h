@@ -90,10 +90,12 @@ class AirConditioner : public ApplianceBase {
   /// While active, getIndoorTemp() returns the reported value, not the appliance's own sensor.
   void setFollowMeTemp(float temp);
  protected:
+  void m_onReady(bool queueEmpty) override;
+  void m_onRequest(const Frame &frame) override;
   void m_getPowerUsage();
   void m_getCapabilities();
   void m_getStatus();
-  void m_setStatus(StatusData status, RequestGuard canSend = nullptr);
+  void m_setStatus(StatusData status);
   void m_processPendingControl();
   void m_displayToggle();
   ResponseStatus m_readStatus(FrameData data);
@@ -111,10 +113,11 @@ class AirConditioner : public ApplianceBase {
   FanMode m_fanMode{FanMode::FAN_AUTO};
   SwingMode m_swingMode{SwingMode::SWING_OFF};
   Preset m_lastPreset{Preset::PRESET_NONE};
-  StatusData m_status{};  // Last validated C0 body, without its integrity byte.
+  StatusData m_status{};
   bool m_hasStatus{};
   uint64_t m_statusReceivedAt{};
   uint32_t m_statusRevision{};
+  std::function<void(bool)> m_purifierWrite;
   std::vector<OnPurifierStatusCallback> m_purifierCallbacks;
   bool m_sendControl{};
   Control m_pendingControl{};

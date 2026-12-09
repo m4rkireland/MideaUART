@@ -126,7 +126,7 @@ ac.addOnPurifierStatusCallback([](bool on) { /* Publish reported state. */ });
 bool queued = ac.setPurifier(true);
 ```
 
-`true` means queued, not confirmed. `getPurifier()` is the last reported value; check `hasFreshStatus()` before using it. Writes require valid status no older than 15 seconds by default and are skipped if busy or unchanged. Model-dependent; not tested on hardware.
+`true` queues a status query, not a confirmed change. Fresh feedback is required (15 seconds by default). If the new report still calls for a change, one SET is sent at the next free slot; competing queued work cancels it. `getPurifier()` returns the last reported value. Model-dependent; not tested on hardware.
 
 ## Credits
 

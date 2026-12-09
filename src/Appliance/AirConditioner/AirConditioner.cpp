@@ -2,6 +2,7 @@
 #include "Helpers/Timer.h"
 #include "Helpers/Log.h"
 #include <cmath>
+#include <utility>
 #ifndef ARDUINO_ARCH_ESP8266
 #include "esp_timer.h"
 #endif
@@ -86,8 +87,7 @@ void AirConditioner::control(const Control &control) {
     LOG_D(TAG, "SET_STATUS(0x40) request in progress. Control deferred...");
     return;
   }
-  StatusData status;
-  status.copyStatus(this->m_status);  // Keep the existing climate SET template.
+  StatusData status = this->m_status;
   Mode mode = this->m_mode;
   Preset preset = this->m_preset;
   bool hasUpdate = false;
@@ -165,22 +165,55 @@ bool AirConditioner::hasFreshStatus(uint32_t maxAge) const {
          statusClockMs() - this->m_statusReceivedAt <= maxAge;
 }
 
+void AirConditioner::m_onReady(bool queueEmpty) {
+  if (this->m_purifierWrite)
+    std::exchange(this->m_purifierWrite, nullptr)(queueEmpty);
+}
+
+void AirConditioner::m_onRequest(const Frame &frame) {
+  // An extra C0 after the preflight reply cannot confirm that same snapshot.
+  if (this->m_purifierWrite && frame.getData().hasID(0xC0))
+    this->m_hasStatus = false;
+}
+
 bool AirConditioner::setPurifier(bool state, uint32_t maxAge) {
-  if (this->m_sendControl || !this->hasFreshStatus(maxAge) || state == this->getPurifier() ||
-      this->m_targetTemp > 43.0F)  // Not representable by setTargetTemp().
+  if (this->m_sendControl || !this->hasFreshStatus(maxAge) || state == this->getPurifier())
     return false;
-  StatusData status = this->m_status.toPurifierCommand(state);
-  status.setBeeper(this->m_beeper);
-  status.appendCRC();
   this->m_sendControl = true;
-  const uint32_t revision = this->m_statusRevision;
-  this->m_setStatus(std::move(status), [this, revision, maxAge]() {
-    return this->m_statusRevision == revision && this->hasFreshStatus(maxAge);
-  });
+  const auto done = [this]() {
+    this->m_sendControl = false;
+    this->m_processPendingControl();
+  };
+  const auto deadline = statusClockMs() + maxAge;
+  this->m_queueRequest(DEVICE_QUERY, QueryStateData{},
+    [this, state, deadline, done](FrameData data) -> ResponseStatus {
+      const auto result = this->m_readStatus(data);
+      if (result != RESPONSE_OK)
+        return result;
+      if (state == this->getPurifier() || this->m_targetTemp > 43.0F || statusClockMs() > deadline) {
+        done();
+        return RESPONSE_OK;
+      }
+      const StatusData report(FrameData(data.data(), data.size() - 1));
+      const auto revision = this->m_statusRevision;
+      // Build the SET from this read, not the climate cache. Commit it only at
+      // a free transmit slot, with no queue delay or retransmission possible.
+      this->m_purifierWrite = [this, cmd = report.toPurifierCommand(state), revision, deadline, done](bool queueEmpty) mutable {
+        if (!queueEmpty || !this->m_hasStatus || this->m_statusRevision != revision || statusClockMs() > deadline) {
+          done();
+          return;
+        }
+        cmd.setBeeper(this->m_beeper);
+        cmd.appendCRC();
+        this->m_queueRequest(DEVICE_CONTROL, std::move(cmd),
+          [this](FrameData reply) { return this->m_readStatus(std::move(reply)); }, done, done, 1);
+      };
+      return RESPONSE_OK;
+    }, nullptr, done, 1);
   return true;
 }
 
-void AirConditioner::m_setStatus(StatusData status, RequestGuard canSend) {
+void AirConditioner::m_setStatus(StatusData status) {
   LOG_D(TAG, "Enqueuing a priority SET_STATUS(0x40) request...");
   this->m_queueRequestPriority(FrameType::DEVICE_CONTROL, std::move(status),
     // onData
@@ -195,7 +228,7 @@ void AirConditioner::m_setStatus(StatusData status, RequestGuard canSend) {
       LOG_W(TAG, "SET_STATUS(0x40) request failed...");
       this->m_sendControl = false;
       this->m_processPendingControl();
-    }, std::move(canSend)
+    }
   );
 }
 
@@ -320,8 +353,8 @@ ResponseStatus AirConditioner::m_readStatus(FrameData data) {
   LOG_D(TAG, "New status data received. Parsing...");
   bool hasUpdate = false;
   // Do not decode the trailing integrity byte as an optional status field.
-  this->m_status = StatusData(FrameData(data.data(), data.size() - 1));
-  const auto &newStatus = this->m_status;
+  const StatusData newStatus(FrameData(data.data(), data.size() - 1));
+  this->m_status.copyStatus(newStatus);
   this->m_hasStatus = true;
   this->m_statusReceivedAt = statusClockMs();
   ++this->m_statusRevision;
