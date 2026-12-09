@@ -115,6 +115,10 @@ class StatusData : public FrameData {
   void setPreset(Preset preset);
   void clearPowerSaving() { this->m_setMask(8, false, 0x08); }
 
+  bool getPurifier() const { return this->m_getValue(9, 0x20); }
+  void setPurifier(bool state) { this->m_setMask(9, state, 0x20); }
+  StatusData toPurifierCommand(bool state) const;
+
   /* POWER USAGE */
   float getPowerUsage(PowerFormat format = POWER_FORMAT_BCD) const;
 

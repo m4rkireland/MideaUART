@@ -2,6 +2,9 @@
 #include "Helpers/Timer.h"
 #include "Helpers/Log.h"
 #include <cmath>
+#ifndef ARDUINO_ARCH_ESP8266
+#include "esp_timer.h"
+#endif
 
 namespace dudanov {
 namespace midea {
@@ -83,7 +86,8 @@ void AirConditioner::control(const Control &control) {
     LOG_D(TAG, "SET_STATUS(0x40) request in progress. Control deferred...");
     return;
   }
-  StatusData status = this->m_status;
+  StatusData status;
+  status.copyStatus(this->m_status);  // Keep the existing climate SET template.
   Mode mode = this->m_mode;
   Preset preset = this->m_preset;
   bool hasUpdate = false;
@@ -146,7 +150,37 @@ void AirConditioner::control(const Control &control) {
   }
 }
 
-void AirConditioner::m_setStatus(StatusData status) {
+// A disconnected unit can go a whole 32-bit millis() cycle without a reply.
+// Use the platform uptime, not a wrap counter that depends on loop() running.
+static uint64_t statusClockMs() {
+#ifdef ARDUINO_ARCH_ESP8266
+  return micros64() / 1000;
+#else
+  return static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+#endif
+}
+
+bool AirConditioner::hasFreshStatus(uint32_t maxAge) const {
+  return this->m_hasStatus && maxAge != 0 &&
+         statusClockMs() - this->m_statusReceivedAt <= maxAge;
+}
+
+bool AirConditioner::setPurifier(bool state, uint32_t maxAge) {
+  if (this->m_sendControl || !this->hasFreshStatus(maxAge) || state == this->getPurifier() ||
+      this->m_targetTemp > 43.0F)  // Not representable by setTargetTemp().
+    return false;
+  StatusData status = this->m_status.toPurifierCommand(state);
+  status.setBeeper(this->m_beeper);
+  status.appendCRC();
+  this->m_sendControl = true;
+  const uint32_t revision = this->m_statusRevision;
+  this->m_setStatus(std::move(status), [this, revision, maxAge]() {
+    return this->m_statusRevision == revision && this->hasFreshStatus(maxAge);
+  });
+  return true;
+}
+
+void AirConditioner::m_setStatus(StatusData status, RequestGuard canSend) {
   LOG_D(TAG, "Enqueuing a priority SET_STATUS(0x40) request...");
   this->m_queueRequestPriority(FrameType::DEVICE_CONTROL, std::move(status),
     // onData
@@ -161,7 +195,7 @@ void AirConditioner::m_setStatus(StatusData status) {
       LOG_W(TAG, "SET_STATUS(0x40) request failed...");
       this->m_sendControl = false;
       this->m_processPendingControl();
-    }
+    }, std::move(canSend)
   );
 }
 
@@ -278,13 +312,19 @@ void setProperty(T &property, const T &value, bool &update) {
 }
 
 ResponseStatus AirConditioner::m_readStatus(FrameData data) {
-  if (!data.hasStatus())
+  if (!data.hasStatus()) {
+    if (data.hasID(0xC0))
+      this->m_hasStatus = false;  // A damaged status revokes writes, not the last value.
     return ResponseStatus::RESPONSE_WRONG;
+  }
   LOG_D(TAG, "New status data received. Parsing...");
   bool hasUpdate = false;
   // Do not decode the trailing integrity byte as an optional status field.
-  const StatusData newStatus(FrameData(data.data(), data.size() - 1));
-  this->m_status.copyStatus(newStatus);
+  this->m_status = StatusData(FrameData(data.data(), data.size() - 1));
+  const auto &newStatus = this->m_status;
+  this->m_hasStatus = true;
+  this->m_statusReceivedAt = statusClockMs();
+  ++this->m_statusRevision;
   if (this->m_mode != newStatus.getMode()) {
     hasUpdate = true;
     this->m_mode = newStatus.getMode();
@@ -301,6 +341,8 @@ ResponseStatus AirConditioner::m_readStatus(FrameData data) {
   setProperty(this->m_indoorHumidity, newStatus.getHumiditySetpoint(), hasUpdate);
   if (hasUpdate)
     this->sendUpdate();
+  for (auto &cb : this->m_purifierCallbacks)
+    cb(this->getPurifier());
   return ResponseStatus::RESPONSE_OK;
 }
 

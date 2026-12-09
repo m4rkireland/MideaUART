@@ -3,6 +3,7 @@
 | Upstream PR | Contribution | Credit |
 | --- | --- | --- |
 | [#51](https://github.com/dudanov/MideaUART/pull/51) | Group 7 compressor power | aalkon |
+| [#53](https://github.com/dudanov/MideaUART/pull/53) | Feedback-driven purifier / ionizer, library API | Mark Ireland |
 | [#58](https://github.com/dudanov/MideaUART/pull/58) | UART frame recovery | maxd2s |
 | [#59](https://github.com/dudanov/MideaUART/pull/59) | Sleep-off transition fix | salaman |
 | [#60](https://github.com/dudanov/MideaUART/pull/60) | UART Follow Me | maiksprenger |

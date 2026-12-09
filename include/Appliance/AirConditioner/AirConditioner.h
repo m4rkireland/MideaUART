@@ -10,6 +10,8 @@ namespace dudanov {
 namespace midea {
 namespace ac {
 
+using OnPurifierStatusCallback = std::function<void(bool)>;
+
 // Air conditioner control command
 struct Control {
   Optional<float> targetTemp{};
@@ -74,6 +76,13 @@ class AirConditioner : public ApplianceBase {
   SwingMode getSwingMode() const { return this->m_swingMode; }
   FanMode getFanMode() const { return this->m_fanMode; }
   Preset getPreset() const { return this->m_preset; }
+  /// Last confirmed purifier value (initially false, not necessarily known).
+  bool getPurifier() const { return this->m_status.getPurifier(); }
+  bool hasFreshStatus(uint32_t maxAge = 15000) const;
+  /// Queue a change based on fresh status. Success does not confirm the change.
+  bool setPurifier(bool state, uint32_t maxAge = 15000);
+  /// Reports each validated status, even if the purifier value is unchanged.
+  void addOnPurifierStatusCallback(OnPurifierStatusCallback cb) { this->m_purifierCallbacks.push_back(std::move(cb)); }
   Display getLight() const { return this->m_light; }
   const Capabilities &getCapabilities() const { return this->m_capabilities; }
   void displayToggle() { this->m_displayToggle(); }
@@ -84,7 +93,7 @@ class AirConditioner : public ApplianceBase {
   void m_getPowerUsage();
   void m_getCapabilities();
   void m_getStatus();
-  void m_setStatus(StatusData status);
+  void m_setStatus(StatusData status, RequestGuard canSend = nullptr);
   void m_processPendingControl();
   void m_displayToggle();
   ResponseStatus m_readStatus(FrameData data);
@@ -102,7 +111,11 @@ class AirConditioner : public ApplianceBase {
   FanMode m_fanMode{FanMode::FAN_AUTO};
   SwingMode m_swingMode{SwingMode::SWING_OFF};
   Preset m_lastPreset{Preset::PRESET_NONE};
-  StatusData m_status{};
+  StatusData m_status{};  // Last validated C0 body, without its integrity byte.
+  bool m_hasStatus{};
+  uint64_t m_statusReceivedAt{};
+  uint32_t m_statusRevision{};
+  std::vector<OnPurifierStatusCallback> m_purifierCallbacks;
   bool m_sendControl{};
   Control m_pendingControl{};
   bool m_hasPendingControl{};

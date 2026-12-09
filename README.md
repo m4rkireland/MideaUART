@@ -119,11 +119,20 @@ For reproducible builds, replace `main` in the external component source with a 
 
 For standalone Arduino usage, see the [original MideaUART documentation](https://github.com/dudanov/MideaUART#arduino-usage).
 
+## Purifier / ionizer (library API)
+
+```cpp
+ac.addOnPurifierStatusCallback([](bool on) { /* Publish reported state. */ });
+bool queued = ac.setPurifier(true);
+```
+
+`true` means queued, not confirmed. `getPurifier()` is the last reported value; check `hasFreshStatus()` before using it. Writes require valid status no older than 15 seconds by default and are skipped if busy or unchanged. Model-dependent; not tested on hardware.
+
 ## Credits
 
 - [Sergey Dudanov](https://github.com/dudanov) — original MideaUART library.
 - [Mac Zhou](https://github.com/mac-zhou/midea-msmart), [Rene Klootwijk](https://github.com/reneklootwijk/midea-uart), [NeoAcheron](https://github.com/NeoAcheron/midea-ac-py) — UART protocol research and implementations.
 
-Upstream contributions incorporated in this fork: [#50](https://github.com/dudanov/MideaUART/pull/50), [#51](https://github.com/dudanov/MideaUART/pull/51), [#52](https://github.com/dudanov/MideaUART/pull/52), [#56](https://github.com/dudanov/MideaUART/pull/56), [#58](https://github.com/dudanov/MideaUART/pull/58), [#59](https://github.com/dudanov/MideaUART/pull/59), [#60](https://github.com/dudanov/MideaUART/pull/60), [#61](https://github.com/dudanov/MideaUART/pull/61). Group 7 ESPHome support is based on [ESPHome #20156](https://github.com/esphome/esphome/pull/20156).
+Upstream contributions incorporated in this fork: [#50](https://github.com/dudanov/MideaUART/pull/50), [#51](https://github.com/dudanov/MideaUART/pull/51), [#52](https://github.com/dudanov/MideaUART/pull/52), [#53](https://github.com/dudanov/MideaUART/pull/53), [#56](https://github.com/dudanov/MideaUART/pull/56), [#58](https://github.com/dudanov/MideaUART/pull/58), [#59](https://github.com/dudanov/MideaUART/pull/59), [#60](https://github.com/dudanov/MideaUART/pull/60), [#61](https://github.com/dudanov/MideaUART/pull/61). Group 7 ESPHome support is based on [ESPHome #20156](https://github.com/esphome/esphome/pull/20156).
 
 Diagnostic group mappings reference [midea-local](https://github.com/midea-lan/midea-local) and [msmart-ng #278](https://github.com/mill1000/midea-msmart/pull/278).

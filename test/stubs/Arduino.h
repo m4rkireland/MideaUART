@@ -22,6 +22,8 @@ class String : public std::string {
 
 extern unsigned long test_millis;
 inline unsigned long millis() { return test_millis; }
+inline uint64_t test_epoch_ms = 0;  // High word of ESP8266 uptime after millis() wraps.
+inline uint64_t micros64() { return (test_epoch_ms + test_millis) * 1000; }
 inline long random(long maximum) { return maximum / 2; }
 
 class Stream {

@@ -236,10 +236,28 @@ void test_control_and_display_replies() {
   assert(f.stream.tx.size() == sent + 1);
 }
 
+void test_purifier_freshness_across_rollover() {
+  TestAC device;
+  const auto saved = test_millis;
+  test_millis = UINT32_MAX - 5;
+  const auto status = payload(bytes(STATUS_FIXTURES[0].hex));
+  assert(device.parse(status) == RESPONSE_OK);
+  test_millis = 4;
+  test_epoch_ms = uint64_t{1} << 32;
+  assert(device.hasFreshStatus(10) && !device.hasFreshStatus(9));
+  assert(device.parse(status) == RESPONSE_OK);
+  test_epoch_ms += uint64_t{1} << 32;  // Same millis(), no C0 for a full cycle.
+  assert(!device.hasFreshStatus(UINT32_MAX) && !device.setPurifier(true));
+  assert(device.parse(status) == RESPONSE_OK && device.hasFreshStatus());
+  test_epoch_ms = 0;
+  test_millis = saved;
+}
+
 int main() {
   test_captured_replies();
   test_payload_formats_and_lengths();
   test_retry_deadline_and_exhaustion();
   test_control_and_display_replies();
+  test_purifier_freshness_across_rollover();
   puts("PASS: status validation, payload formats, retries, control and display replies");
 }

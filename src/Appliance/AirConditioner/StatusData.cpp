@@ -100,6 +100,28 @@ void StatusData::setPreset(Preset preset) {
   }
 }
 
+// C0 status and SET use different offsets/masks. Start from a clean SET rather
+// than echoing telemetry, or applying control()'s mode/preset/fan constraints.
+StatusData StatusData::toPurifierCommand(bool state) const {
+  StatusData command;
+  command.m_setPower(this->m_getPower());
+  command.setTargetTemp(this->getTargetTemp());  // maps extended target from 13 to 18
+  if (this->m_getValue(13, 31))
+    command.m_setValue(2, this->getRawMode(), 7, 5);
+  else
+    command.m_setValue(2, this->m_getValue(2));  // retain legacy-only target and raw mode
+  command.m_setValue(3, this->m_getValue(3));  // don't normalize raw fan 30/50
+  command.setSwingMode(this->getSwingMode());
+  command.m_setMask(8, this->m_getValue(8, 0x08), 0x08);  // power saving
+  command.m_setEco(this->m_getEco());
+  command.m_setTurbo(this->m_getTurbo());
+  command.m_setSleep(this->m_getSleep());
+  command.m_setFreezeProtection(this->m_getFreezeProtection());
+  command.setFahrenheits(this->isFahrenheits());
+  command.setPurifier(state);
+  return command;
+}
+
 static uint8_t bcd2u8(uint8_t bcd) { return 10 * (bcd >> 4) + (bcd & 15); }
 
 float StatusData::getPowerUsage(PowerFormat format) const {
